@@ -113,48 +113,112 @@
       s += '<text x="50" y="100" font-size="15" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central" font-family="Poppins, Verdana, sans-serif">' + String(o.name).charAt(0).toUpperCase().replace(/[<>&"']/g, '') + '</text>';
     }
     var lab = o.deco ? 'aria-hidden="true"' : 'role="img" aria-label="Figur' + (o.name ? ' von ' + String(o.name).replace(/[<>&"']/g, '') : '') + '"';
-    return '<svg viewBox="0 0 100 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg" ' + lab + ' style="display:block;width:100%;height:100%">' + s + '</svg>';
+    var vb = o.view === 'head' ? '10 4 80 80' : '0 0 100 112';
+    return '<svg viewBox="' + vb + '" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg" ' + lab + ' style="display:block;width:100%;height:100%">' + s + '</svg>';
   }
 
-  var CHEV_L = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5 L8 12 L15 19" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  var CHEV_R = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5 L16 12 L9 19" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  var DICE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.7" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.7" fill="currentColor"/></svg>';
+  var ICO = {
+    dice: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.7" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.7" fill="currentColor"/></svg>',
+    star: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2.8 14.7 9l6.7.6-5.1 4.4 1.6 6.6L12 17l-5.9 3.6 1.6-6.6L2.6 9.6 9.3 9z" fill="currentColor"/></svg>'
+  };
+  var TABS = [
+    { k: 0, label: 'Haut' },
+    { k: 1, label: 'Frisur', names: STYLE },
+    { k: 2, label: 'Haarfarbe' },
+    { k: 3, label: 'Gesicht', names: FACE },
+    { k: 4, label: 'Trikot', full: true },
+    { k: 5, label: 'Extra', names: EXTRA }
+  ];
+  function escName(n) { return String(n || '').replace(/[&<>"']/g, ''); }
 
-  /* Baukasten: container bekommt Vorschau + Zeilen mit Pfeilen. Rückgabe: { get() } */
+  /* Figuren-Studio: Bühne mit Vorschau, Reiter pro Körperteil, Auswahl per Vorschaubild.
+     Rückgabe: { get() } liefert den aktuellen Figurencode. */
   function editor(box, initial, name) {
-    var cur = parse(initial, null).slice();
-    if (!initial) { cur = parse(random(), null).slice(); }
-    function valueHtml(row) {
-      var i = cur[row.k];
-      if (row.sw) { return '<span class="avsw" style="background:' + row.sw[i] + '" role="img" aria-label="' + row.label + ' ' + (i + 1) + '"></span>'; }
-      return '<span class="avtx">' + row.names[i] + '</span>';
+    var cur = (initial ? parse(initial, null) : parse(random(), null)).slice();
+    var tab = 1, posing = false, poseTimer = null;
+    var shown = escName(name);
+
+    function variant(k, i) { var v = cur.slice(); v[k] = i; return v; }
+    function thumb(t, i) {
+      var v = variant(t.k, i);
+      if (t.k === 2 && v[1] === 0) { v[1] = 1; }   // Haarfarbe sieht man nur mit Frisur
+      return svg(v.join('-'), { deco: true, view: t.full ? 'full' : 'head' });
     }
-    function draw() {
+    function drawTabs() {
+      return TABS.map(function (t) {
+        return '<button type="button" role="tab" class="avtab' + (t.k === tab ? ' on' : '') + '" aria-selected="' + (t.k === tab) + '" data-tab="' + t.k + '">' + t.label + '</button>';
+      }).join('');
+    }
+    function drawGrid() {
+      var t = TABS[tab], out = '';
+      for (var i = 0; i < COUNTS[t.k]; i++) {
+        var lab = t.names ? t.names[i] : t.label + ' ' + (i + 1);
+        out += '<button type="button" role="radio" class="avopt' + (cur[t.k] === i ? ' on' : '') + '" aria-checked="' + (cur[t.k] === i) + '" aria-label="' + lab + '" data-k="' + t.k + '" data-i="' + i + '">' +
+          '<span class="avth' + (t.full ? ' full' : '') + '">' + thumb(t, i) + '</span>' + (t.names ? '<span class="avnm">' + lab + '</span>' : '') + '</button>';
+      }
+      return out;
+    }
+    function preview() {
+      return svg(cur.join('-'), { name: shown || null, medal: posing ? 'gold' : null, deco: !shown });
+    }
+    function build() {
       box.innerHTML =
-        '<div class="aved"><div class="avprev">' + svg(cur.join('-'), { name: name }) + '</div><div class="avrows">' +
-        ROWS.map(function (r) {
-          return '<div class="avrow"><span class="avl">' + r.label + '</span>' +
-            '<button type="button" class="avb" data-k="' + r.k + '" data-d="-1" aria-label="' + r.label + ': zurück">' + CHEV_L + '</button>' +
-            '<span class="avv">' + valueHtml(r) + '</span>' +
-            '<button type="button" class="avb" data-k="' + r.k + '" data-d="1" aria-label="' + r.label + ': weiter">' + CHEV_R + '</button></div>';
-        }).join('') +
-        '<button type="button" class="avrand">' + DICE + ' Zufall</button></div></div>';
+        '<div class="studio"><div class="stage" style="--tint:' + SHIRT[cur[4]] + '"><div class="spot"></div>' +
+        '<div class="avprev">' + preview() + '</div><div class="plinth">' + (shown ? '<span class="avtag">' + shown + '</span>' : '') + '</div>' +
+        '<div class="stbtns"><button type="button" class="avrand">' + ICO.dice + ' Zufall</button><button type="button" class="avpose">' + ICO.star + ' Siegerpose</button></div></div>' +
+        '<div class="stpanel"><div class="avtabs" role="tablist" aria-label="Körperteil wählen">' + drawTabs() + '</div>' +
+        '<div class="avgrid" role="radiogroup" aria-label="' + TABS[tab].label + '">' + drawGrid() + '</div></div></div>';
+    }
+    function sparkle(n) {
+      var stage = box.querySelector('.stage');
+      if (!stage) { return; }
+      for (var j = 0; j < n; j++) {
+        var sp = document.createElement('span');
+        sp.className = 'spk';
+        var ang = Math.random() * Math.PI * 2, dist = 70 + Math.random() * 70;
+        sp.style.setProperty('--dx', Math.round(Math.cos(ang) * dist) + 'px');
+        sp.style.setProperty('--dy', Math.round(Math.sin(ang) * dist - 20) + 'px');
+        sp.style.background = ['#FFC83D', '#FF5C7A', '#19B394', '#7B5CF0', '#2F5BEA'][j % 5];
+        stage.appendChild(sp);
+        setTimeout(function (el) { return function () { if (el.parentNode) { el.parentNode.removeChild(el); } }; }(sp), 900);
+      }
+    }
+    function refreshPreview(pop) {
+      var stage = box.querySelector('.stage'), pv = box.querySelector('.avprev');
+      stage.style.setProperty('--tint', SHIRT[cur[4]]);
+      pv.innerHTML = preview();
+      if (pop) { pv.classList.remove('pop'); void pv.offsetWidth; pv.classList.add('pop'); sparkle(6); }
     }
     box.onclick = function (ev) {
       var t = ev.target;
-      while (t && t !== box && !(t.classList && (t.classList.contains('avb') || t.classList.contains('avrand')))) { t = t.parentNode; }
+      while (t && t !== box && !(t.classList && (t.classList.contains('avtab') || t.classList.contains('avopt') || t.classList.contains('avrand') || t.classList.contains('avpose')))) { t = t.parentNode; }
       if (!t || t === box) { return; }
-      if (t.classList.contains('avrand')) { cur = parse(random(), null).slice(); }
-      else {
-        var k = parseInt(t.getAttribute('data-k'), 10), d = parseInt(t.getAttribute('data-d'), 10);
-        cur[k] = (cur[k] + d + COUNTS[k]) % COUNTS[k];
+      if (t.classList.contains('avtab')) {
+        tab = parseInt(t.getAttribute('data-tab'), 10);
+        Array.prototype.forEach.call(box.querySelectorAll('.avtab'), function (b) { var on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+        box.querySelector('.avgrid').innerHTML = drawGrid();
+        box.querySelector('.avgrid').setAttribute('aria-label', TABS[tab].label);
+      } else if (t.classList.contains('avopt')) {
+        var k = parseInt(t.getAttribute('data-k'), 10), i = parseInt(t.getAttribute('data-i'), 10);
+        cur[k] = i;
+        Array.prototype.forEach.call(box.querySelectorAll('.avopt'), function (b) { var on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+        refreshPreview(true);
+        if (k !== tab) { box.querySelector('.avgrid').innerHTML = drawGrid(); }
+      } else if (t.classList.contains('avrand')) {
+        cur = parse(random(), null).slice();
+        box.querySelector('.avgrid').innerHTML = drawGrid();
+        refreshPreview(true); sparkle(6);
+        t.classList.remove('roll'); void t.offsetWidth; t.classList.add('roll');
+      } else if (t.classList.contains('avpose')) {
+        posing = true; refreshPreview(false);
+        var pv = box.querySelector('.avprev');
+        pv.classList.remove('winpose'); void pv.offsetWidth; pv.classList.add('winpose');
+        sparkle(16);
+        clearTimeout(poseTimer);
+        poseTimer = setTimeout(function () { posing = false; var p2 = box.querySelector('.avprev'); if (p2) { p2.classList.remove('winpose'); refreshPreview(false); } }, 1800);
       }
-      draw();
-      var sel = t.classList.contains('avrand') ? '.avrand' : '[data-k="' + t.getAttribute('data-k') + '"][data-d="' + t.getAttribute('data-d') + '"]';
-      var f = box.querySelector(sel);
-      if (f) { f.focus(); }
     };
-    draw();
+    build();
     return { get: function () { return cur.join('-'); } };
   }
 
