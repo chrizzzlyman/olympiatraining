@@ -71,13 +71,30 @@
   function putNext(n) { try { sessionStorage.setItem('kk_next', String(n)); } catch (e) { /* egal */ } }
 
   // ---------- Datenbank ----------
+  // Prüft config.js: liefert null (alles gut) oder einen Fehlercode
+  function cfgProblem() {
+    var u = String(CFG.url || '').trim(), k = String(CFG.key || '').trim();
+    if (!u || !k) { return 'config'; }
+    if (!/^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/?$/i.test(u) || /(^|\.)supabase\.com$/i.test(u.replace(/^https:\/\//i, '').replace(/\/$/, ''))) { return 'badurl'; }
+    if (/^sb_secret_/i.test(k)) { return 'secretkey'; }
+    if (k.indexOf('eyJ') === 0) {
+      try {
+        var pl = JSON.parse(atob(k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (pl && pl.role === 'service_role') { return 'secretkey'; }
+      } catch (e) { /* kein lesbarer Schlüssel: egal */ }
+    }
+    return null;
+  }
+  function baseUrl() { return String(CFG.url || '').trim().replace(/\/$/, ''); }
   async function rpc(fn, args) {
-    if (!CFG.url || !CFG.key) { throw new Error('config'); }
-    var headers = { 'Content-Type': 'application/json', apikey: CFG.key };
-    if (CFG.key.indexOf('eyJ') === 0) { headers.Authorization = 'Bearer ' + CFG.key; }
+    var prob = cfgProblem();
+    if (prob) { throw new Error(prob); }
+    var key = String(CFG.key).trim();
+    var headers = { 'Content-Type': 'application/json', apikey: key };
+    if (key.indexOf('eyJ') === 0) { headers.Authorization = 'Bearer ' + key; }
     var res;
     try {
-      res = await fetch(CFG.url.replace(/\/$/, '') + '/rest/v1/rpc/' + fn, { method: 'POST', headers: headers, body: JSON.stringify(args || {}) });
+      res = await fetch(baseUrl() + '/rest/v1/rpc/' + fn, { method: 'POST', headers: headers, body: JSON.stringify(args || {}) });
     } catch (e) { throw new Error('network'); }
     if (!res.ok) { throw new Error('server'); }
     return res.json();
@@ -97,11 +114,50 @@
     if (!cardsCache) { cardsCache = await rpc('kk_cards', {}); }
     return cardsCache;
   }
+  function hostOf() { try { return new URL(baseUrl()).host; } catch (e) { return ''; } }
   function errText(e) {
     var m = e && e.message;
     if (m === 'config') { return 'Die Seite ist noch nicht eingerichtet. Die Lehrkraft muss die Datei config.js ausfüllen.'; }
-    if (m === 'network') { return 'Keine Verbindung. Bist du mit dem Internet verbunden?'; }
+    if (m === 'badurl') { return 'Die Project URL in config.js sieht nicht richtig aus. Sie muss so aussehen: https://abcdefghijklmnopqrst.supabase.co (ohne Zusatz dahinter).'; }
+    if (m === 'secretkey') { return 'In config.js steht der geheime Schlüssel. Bitte den publishable key eintragen und den geheimen Schlüssel bei Supabase erneuern.'; }
+    if (m === 'network') { return 'Keine Verbindung. Bist du mit dem Internet verbunden? (Lehrkraft: Project URL in config.js prüfen, gerade eingetragen: ' + (hostOf() || 'ungültig') + '. Siehe auch ' + location.pathname + '#/test)'; }
     return 'Das hat leider nicht geklappt. Versuche es bitte gleich noch einmal.';
+  }
+
+  // ---------- Verbindungstest für die Lehrkraft ----------
+  async function viewTest() {
+    var rows = [];
+    function row(ok, label, detail) { rows.push('<tr><td style="width:2.2rem"><b style="color:' + (ok ? 'var(--good)' : 'var(--bad)') + '">' + (ok ? 'OK' : 'X') + '</b></td><td><b>' + esc(label) + '</b><br><span class="lead">' + esc(detail) + '</span></td></tr>'); }
+    mount('<div class="card"><h1>Verbindungstest</h1><p class="loading">Wird geprüft …</p></div>', '', false);
+    var prob = cfgProblem();
+    row(!prob, 'config.js', prob ? errText(new Error(prob)) : 'Adresse: ' + (hostOf() || '?') + ', Schlüssel: ' + (/^sb_publishable_/i.test(CFG.key || '') ? 'publishable key' : 'anderer Schlüssel (ok, wenn es der anon key ist)'));
+    if (!prob) {
+      var url = baseUrl() + '/rest/v1/rpc/kk_cards';
+      var key = String(CFG.key).trim();
+      var headers = { 'Content-Type': 'application/json', apikey: key };
+      if (key.indexOf('eyJ') === 0) { headers.Authorization = 'Bearer ' + key; }
+      try {
+        var res = await fetch(url, { method: 'POST', headers: headers, body: '{}' });
+        var body = null; try { body = await res.json(); } catch (e2) { body = null; }
+        if (res.ok && Array.isArray(body)) {
+          row(true, 'Datenbank erreichbar', body.length + ' Karten gefunden.');
+          try {
+            var t = await rpc('kk_teacher_players', { p_pw: '' });
+            row(t.error !== 'setup', 'Lehrer-Passwort', t.error === 'setup' ? 'Noch nicht gesetzt. Führe in Supabase den Befehl select public.kk_set_teacher_password(\'DeinPasswort\'); aus.' : 'Ist gesetzt.');
+          } catch (e3) { row(false, 'Lehrer-Passwort', 'Konnte nicht geprüft werden.'); }
+        } else if (res.status === 404 || (body && body.code === 'PGRST202')) {
+          row(false, 'Datenbank erreichbar, aber nicht eingerichtet', 'Die Funktion kk_cards fehlt. Führe die Datei setup.sql im SQL Editor von Supabase aus (Status ' + res.status + ').');
+        } else if (res.status === 401 || res.status === 403) {
+          row(false, 'Schlüssel abgelehnt', 'Der Schlüssel in config.js passt nicht zu diesem Projekt (Status ' + res.status + ').');
+        } else {
+          row(false, 'Unerwartete Antwort', 'Status ' + res.status + (body && body.message ? ': ' + body.message : ''));
+        }
+      } catch (e4) {
+        row(false, 'Keine Verbindung zu ' + (hostOf() || '?'), 'Mögliche Gründe: Tippfehler in der Project URL, ein neues Projekt braucht nach dem Anlegen ein bis zwei Minuten, das Projekt ist pausiert, oder ein Schulnetz bzw. Werbeblocker sperrt supabase.co.');
+      }
+    }
+    mount('<div class="card"><h1>Verbindungstest</h1><table><tbody>' + rows.join('') + '</tbody></table><div class="row" style="margin-top:1rem"><button class="btn blue" id="again" type="button">Noch einmal prüfen</button><a class="btn plain" href="#/">Zur Startseite</a></div></div>', '', false);
+    document.getElementById('again').onclick = viewTest;
   }
 
   // ---------- Grundgerüst ----------
@@ -119,7 +175,7 @@
       '<nav class="nav">' + links + '</nav></div></header>' +
       '<div class="band" style="background-image:url(&quot;' + (ICON.meanderGold || '') + '&quot;)"></div>' +
       '<main>' + inner + '</main>' +
-      '<p class="foot">Mathe-Olympiade · Knobelkartei · <a href="#/lehrer">Lehrkraft</a></p>';
+      '<p class="foot">Mathe-Olympiade · Knobelkartei · <a href="#/lehrer">Lehrkraft</a> · <a href="#/test">Verbindungstest</a></p>';
   }
   function mount(html, active, nav) {
     app.innerHTML = shell(html, active, nav);
@@ -407,6 +463,7 @@
              code: 'Der Code muss aus genau 3 Ziffern bestehen.' }[r.error] || 'Das hat nicht geklappt.';
   }
   function viewTeacherLogin(message) {
+    if (!message && cfgProblem()) { message = errText(new Error(cfgProblem())); }
     mount('<div class="narrow"><div class="card"><h1>Lehrkraft</h1><p class="lead">Hier siehst du die Namen und Zahlencodes deiner Kinder.</p>' +
       '<form id="tf" novalidate><label for="tp">Lehrer-Passwort</label><input id="tp" type="password" autocomplete="current-password" required>' +
       (message ? '<div class="msg bad">' + esc(message) + '</div>' : '') +
@@ -495,6 +552,7 @@
     var parts = h.split('/'), page = parts[0], arg = parts[1];
     var me = getMe();
     if (page === 'lehrer') { return viewTeacher(); }
+    if (page === 'test') { return viewTest(); }
     if (!me) {
       if (page === 'karte' && /^\d+$/.test(arg || '')) { putNext(arg); }
       return viewLogin();
