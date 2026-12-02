@@ -1,7 +1,6 @@
 /* Mathe-Olympiade · Webseite zur Kartei (läuft komplett im Browser, Daten in Supabase) */
 (function () {
   'use strict';
-  var CFG_MISSING = !window.KK_CONFIG;
   var CFG = window.KK_CONFIG || {};
   var ICON = window.KK_ICONS || { medal: {}, medalFlat: {}, badges: {}, cats: {} };
   var KA = window.KK_AVATAR;
@@ -74,7 +73,6 @@
   // ---------- Datenbank ----------
   // Prüft config.js: liefert null (alles gut) oder einen Fehlercode
   function cfgProblem() {
-    if (CFG_MISSING) { return 'cfgload'; }
     var u = String(CFG.url || '').trim(), k = String(CFG.key || '').trim();
     if (!u || !k) { return 'config'; }
     if (!/^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/?$/i.test(u) || /(^|\.)supabase\.com$/i.test(u.replace(/^https:\/\//i, '').replace(/\/$/, ''))) { return 'badurl'; }
@@ -120,7 +118,6 @@
   function errText(e) {
     var m = e && e.message;
     if (m === 'config') { return 'Die Seite ist noch nicht eingerichtet. Die Lehrkraft muss die Datei config.js ausfüllen.'; }
-    if (m === 'cfgload') { return 'Die Datei config.js konnte nicht gelesen werden. Wahrscheinlich ist ein Zeichen falsch (Anführungszeichen oder Komma), oder die Datei liegt nicht im selben Ordner wie index.html.'; }
     if (m === 'badurl') { return 'Die Project URL in config.js sieht nicht richtig aus. Sie muss so aussehen: https://abcdefghijklmnopqrst.supabase.co (ohne Zusatz dahinter).'; }
     if (m === 'secretkey') { return 'In config.js steht der geheime Schlüssel. Bitte den publishable key eintragen und den geheimen Schlüssel bei Supabase erneuern.'; }
     if (m === 'network') { return 'Keine Verbindung. Bist du mit dem Internet verbunden? (Lehrkraft: Project URL in config.js prüfen, gerade eingetragen: ' + (hostOf() || 'ungültig') + '. Siehe auch ' + location.pathname + '#/test)'; }
