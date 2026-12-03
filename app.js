@@ -550,7 +550,8 @@
       return '<tr><td><span class="nmc">' + av(x.avatar, x.name, 's') + '<b>' + esc(x.name) + '</b></span></td><td><span class="code">' + esc(x.code) + '</span></td>' +
         '<td class="num"><span class="mm">' + flat('gold') + x.gold + '</span> <span class="mm">' + flat('silver') + x.silver + '</span> <span class="mm">' + flat('bronze') + x.bronze + '</span></td>' +
         '<td class="num">' + x.solved + '</td><td class="num">' + x.tries + '</td><td>' + fmtDate(x.last_seen) + '</td>' +
-        '<td class="noprint"><div class="acts"><button class="btn plain small" data-a="code" data-id="' + esc(x.id) + '" data-n="' + esc(x.name) + '">Code ändern</button>' +
+        '<td class="noprint"><div class="acts"><button class="btn blue small" data-a="cards" data-id="' + esc(x.id) + '" data-n="' + esc(x.name) + '">Karten ansehen</button>' +
+        '<button class="btn plain small" data-a="code" data-id="' + esc(x.id) + '" data-n="' + esc(x.name) + '">Code ändern</button>' +
         '<button class="btn plain small" data-a="reset" data-id="' + esc(x.id) + '" data-n="' + esc(x.name) + '">Fortschritt löschen</button>' +
         '<button class="btn danger small" data-a="del" data-id="' + esc(x.id) + '" data-n="' + esc(x.name) + '">Kind löschen</button></div></td></tr>';
     }).join('');
@@ -588,7 +589,9 @@
     Array.prototype.forEach.call(document.querySelectorAll('button[data-a]'), function (b) {
       b.onclick = function () {
         var id = b.getAttribute('data-id'), n = b.getAttribute('data-n'), a = b.getAttribute('data-a');
-        if (a === 'code') {
+        if (a === 'cards') {
+          go('#/lehrer/kind/' + id);
+        } else if (a === 'code') {
           var c = window.prompt('Neuer Zahlencode für ' + n + ' (3 Ziffern):');
           if (c !== null) { act('kk_teacher_set_code', { p_id: id, p_code: c.trim() }); }
         } else if (a === 'reset') {
@@ -598,11 +601,63 @@
     });
   }
 
+  // ---------- Lehrkraft: Karten eines Kindes, einzelne Lösung rückgängig machen ----------
+  async function viewTeacherKid(id) {
+    var pw = tpw();
+    if (!pw) { return viewTeacherLogin(); }
+    var r;
+    try { r = await rpc('kk_teacher_player_cards', { p_pw: pw, p_id: id }); } catch (e) {
+      if (e.message === 'server') {
+        return mountPlain('<div class="narrow"><div class="panel"><h1>Noch nicht freigeschaltet</h1><div class="msg info">Die Datenbank kennt diese Funktion noch nicht. ' +
+          'Führe einmal die Datei <b>datenbank-update.sql</b> im SQL Editor von Supabase aus (Anleitung in LIES-MICH.txt). Danach funktioniert diese Seite.</div>' +
+          '<div class="row" style="margin-top:1.2rem"><a class="btn blue" href="#/lehrer">Zurück zur Lehrer-Seite</a></div></div></div>');
+      }
+      return viewTeacherLogin(errText(e));
+    }
+    if (!r.ok && r.error === 'nokid') {
+      return mountPlain('<div class="narrow"><div class="panel"><h1>Kind nicht gefunden</h1><p class="lead">Dieses Kind gibt es nicht mehr.</p><div class="row" style="margin-top:1.2rem"><a class="btn blue" href="#/lehrer">Zurück zur Liste</a></div></div></div>');
+    }
+    if (!r.ok) { setTpw(null); return viewTeacherLogin(tmsg(r)); }
+    var kid = r.player, rows = r.rows || [];
+    var g = 0, sv = 0, br = 0;
+    rows.forEach(function (x) { if (x.medal === 'gold') { g++; } else if (x.medal === 'silver') { sv++; } else if (x.medal === 'bronze') { br++; } });
+    var body = rows.map(function (x) {
+      var cat = CATS[x.cat] || CATS.zahl;
+      var state = x.medal ? '<span class="mm">' + flat(x.medal) + MEDAL_NAME[x.medal] + '</span>' :
+        (x.revealed ? 'Lösung angesehen, keine Medaille' : 'Noch nicht geschafft');
+      return '<tr><td><span class="nmc"><span class="badge sm" style="--c:' + cat.col + '">' + (ICON.badges[x.nr] || x.nr) + '</span><b>' + esc(x.title) + '</b></span></td>' +
+        '<td>' + state + '</td><td class="num">' + x.attempts + '</td><td>' + fmtDate(x.solved_at) + '</td>' +
+        '<td class="noprint"><button class="btn danger small" type="button" data-undo="' + x.nr + '" data-t="' + esc(x.title) + '">Rückgängig machen</button></td></tr>';
+    }).join('');
+    mountPlain('<div class="pagehead"><div><h1>' + av(kid.avatar, kid.name, 's') + ' ' + esc(kid.name) + '</h1><p>Zahlencode <span class="code">' + esc(kid.code) + '</span> · Nur du siehst diese Seite.</p></div>' +
+      '<div class="t-tools" style="margin:0"><a class="btn plain small" href="#/lehrer">Zurück zur Liste</a></div></div>' +
+      teacherTabs('list') +
+      '<div class="tstats"><div class="stat"><b>' + rows.length + '</b><span>Karten bearbeitet</span></div><div class="stat"><b>' + g + '</b><span>Gold</span></div><div class="stat"><b>' + sv + '</b><span>Silber</span></div><div class="stat"><b>' + br + '</b><span>Bronze</span></div></div>' +
+      '<section class="panel wide"><p class="lead noprint" style="margin-top:0">„Rückgängig machen“ löscht Medaille, Versuche und das Aufdecken der Lösung bei genau dieser Karte. ' + esc(kid.name) + ' kann sie danach neu lösen und bekommt wieder eine volle Medaille. Die anderen Karten bleiben unverändert.</p>' +
+      '<table><thead><tr><th>Karte</th><th>Ergebnis</th><th class="num">Versuche</th><th>Geschafft am</th><th class="noprint">Aktion</th></tr></thead><tbody>' +
+      (body || '<tr><td colspan="5">' + esc(kid.name) + ' hat noch keine Karte bearbeitet.</td></tr>') + '</tbody></table></section>', true);
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-undo]'), function (b) {
+      b.onclick = async function () {
+        var nr = parseInt(b.getAttribute('data-undo'), 10), t = b.getAttribute('data-t');
+        if (!window.confirm('Die Lösung von ' + kid.name + ' bei Karte ' + nr + ' (' + t + ') rückgängig machen? Medaille und Versuche dieser Karte werden gelöscht.')) { return; }
+        try {
+          var rr = await rpc('kk_teacher_reset_card', { p_pw: pw, p_id: id, p_nr: nr });
+          if (!rr.ok) { window.alert(tmsg(rr)); if (rr.error === 'wrong' || rr.error === 'setup') { setTpw(null); } }
+        } catch (e) { window.alert(errText(e)); }
+        viewTeacherKid(id);
+      };
+    });
+  }
+
   // ---------- Lehrkraft: Lösungen der Rätsel ----------
   function checkNote(x) {
-    var a = (x.accepted || []).join(' · ');
+    var acc = x.accepted || [];
+    var a = acc.filter(function (t) { return t.charAt(0) !== '!'; }).join(' · ');
+    var no = acc.filter(function (t) { return t.charAt(0) === '!'; }).map(function (t) { return t.slice(1); }).join(', ');
     if (x.kind === 'num') { return 'Eine Zahl. Gezählt wird die erste Zahl der Eingabe. Richtig ist: ' + a; }
     if (x.kind === 'set') { return 'Die Reihenfolge ist egal. Leer- und Satzzeichen werden ignoriert. Richtig ist: ' + a; }
+    if (x.kind === 'digits') { return 'Nur die Ziffern zählen, in der Reihenfolge der Frage. Wörter, Buchstaben wie a) und b), Leer- und Satzzeichen werden ignoriert. Richtig ist: ' + a; }
+    if (x.kind === 'has') { return 'Auch ein ganzer Satz ist erlaubt. Richtig, wenn die Eingabe eines dieser Stücke enthält: ' + a + (no ? ' – und keines von: ' + no : '') + '.'; }
     return 'Leer- und Satzzeichen sowie Groß- und Kleinschreibung werden ignoriert. Richtig ist: ' + a;
   }
   async function viewTeacherSolutions() {
@@ -733,7 +788,10 @@
     var h = location.hash.replace(/^#\/?/, '');
     var parts = h.split('/'), page = parts[0], arg = parts[1];
     var me = getMe();
-    if (page === 'lehrer') { return arg === 'loesungen' ? viewTeacherSolutions() : viewTeacher(); }
+    if (page === 'lehrer') {
+      if (arg === 'kind' && /^[0-9a-f-]{36}$/i.test(parts[2] || '')) { return viewTeacherKid(parts[2]); }
+      return arg === 'loesungen' ? viewTeacherSolutions() : viewTeacher();
+    }
     if (page === 'test') { return viewTest(); }
     if (!me) {
       if (page === 'karte' && /^\d+$/.test(arg || '')) { putNext(arg); }
