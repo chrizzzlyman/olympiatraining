@@ -321,11 +321,42 @@ tr.me td { background: #FFF4CC; font-weight: 700; }
 .wide { overflow-x: auto; }
 .wrap.full { max-width: 1400px; }
 
+/* ---------- Lehrkraft: Reiter und Lösungsseite ---------- */
+.ttabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 1.2rem; }
+.ttabs a { padding: .5rem 1.3rem; border-radius: 999px; border: 2.5px solid var(--line); background: #fff; color: var(--navy); text-decoration: none; font-weight: 700; font-size: .92rem; min-height: 44px; display: inline-flex; align-items: center; }
+.ttabs a:hover { background: #F0F4FF; }
+.ttabs a.on { background: var(--navy); color: #fff; border-color: var(--navy); box-shadow: 0 4px 0 var(--navy-d); }
+.solnav { margin-bottom: 1.2rem; }
+.numrow { display: flex; flex-wrap: wrap; gap: .4rem; }
+.numchip { width: 42px; height: 42px; border-radius: 50%; border: 2.5px solid var(--c); background: #fff; color: var(--c); font: inherit; font-weight: 700; font-size: .9rem; cursor: pointer; transition: transform .12s, background .12s; }
+.numchip:hover { background: var(--c); color: #fff; transform: translateY(-2px); }
+.solist { display: flex; flex-direction: column; gap: .9rem; }
+.solcard { background: var(--paper); border: 3px solid var(--c); border-radius: 24px; box-shadow: 0 6px 0 var(--c); overflow: hidden; scroll-margin-top: 1rem; }
+.solcard summary { list-style: none; display: flex; align-items: center; gap: 1rem; padding: .8rem 1.2rem; cursor: pointer; background: var(--tint); }
+.solcard summary::-webkit-details-marker { display: none; }
+.solcard summary:hover { filter: brightness(.97); }
+.solcard summary .badge { width: 56px; height: 56px; flex: none; }
+.solcard summary .stx { flex: 1; min-width: 0; }
+.solcard summary .stx b { display: block; font-size: 1.1rem; color: var(--ink); line-height: 1.2; }
+.solcard summary .stx small { color: var(--muted); font-size: .8rem; }
+.solcard summary .ch { flex: none; font-weight: 700; font-size: .85rem; color: var(--c); background: #fff; border: 2px solid var(--c); border-radius: 999px; padding: .3rem 1rem; }
+.solcard .hidet { display: none; }
+.solcard[open] .show { display: none; }
+.solcard[open] .hidet { display: inline; }
+.solbody { padding: 1.1rem 1.3rem 1.2rem; }
+.ask { background: var(--tint); border-radius: 16px; padding: .7rem 1rem; display: flex; flex-direction: column; gap: .15rem; margin-bottom: 1rem; }
+.ask small { font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; color: var(--c); }
+.ask span { font-size: .85rem; color: var(--muted); }
+.solgrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.4rem; align-items: start; margin-top: 0; }
+.solgrid .vis { margin: 0; max-width: none; }
+.pruef { margin: 1rem 0 0; font-size: .85rem; color: var(--muted); border-top: 2px dashed var(--line); padding-top: .7rem; }
+
 /* ---------- Schmale Bildschirme ---------- */
 @media (max-width: 1100px) {
   .cardgrid, .boardgrid, .dash { grid-template-columns: minmax(0, 1fr); }
   .rside { position: static; }
   .studio { grid-template-columns: minmax(0, 1fr); }
+  .solgrid { grid-template-columns: minmax(0, 1fr); }
   .stage { min-height: 0; }
   .avprev { width: min(46%, 210px); }
 }
@@ -350,6 +381,13 @@ tr.me td { background: #FFF4CC; font-weight: 700; }
   .feat { display: none; }
 }
 @media (max-width: 560px) {
+  .solcard summary { padding: .6rem .8rem; gap: .6rem; }
+  .solcard summary .badge { width: 44px; height: 44px; }
+  .solcard summary .ch { display: none; }
+  .solcard summary::after { content: "+"; flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--c); background: #fff; color: var(--c); font-weight: 700; font-size: 1.3rem; line-height: 30px; text-align: center; }
+  .solcard[open] summary::after { content: "\2013"; }
+  .solbody { padding: .9rem; }
+  .numchip { width: 38px; height: 38px; }
   .panel, .card { padding: 1.1rem 1rem; }
   .chead .badge { width: 68px; height: 68px; }
   .chead h1 { font-size: 1.4rem; }
@@ -388,4 +426,7 @@ tr.me td { background: #FFF4CC; font-weight: 700; }
   .wrap { padding: 0; max-width: none; }
   .panel, .card { border: 0; box-shadow: none; padding: 0; }
   th, td { border-bottom: 1px solid #999; }
+  .solcard { break-inside: avoid; box-shadow: none; margin-bottom: .6rem; }
+  .solcard summary .ch { display: none; }
+  .ttabs { display: none; }
 }

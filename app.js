@@ -511,9 +511,13 @@
              wrong: 'Das Passwort stimmt nicht.', locked: 'Zu viele Versuche. Bitte warte ' + (r.seconds || 30) + ' Sekunden.',
              code: 'Der Code muss aus genau 3 Ziffern bestehen.' }[r.error] || 'Das hat nicht geklappt.';
   }
-  function viewTeacherLogin(message) {
+  function teacherTabs(active) {
+    return '<nav class="ttabs noprint" aria-label="Lehrkraft"><a href="#/lehrer" class="' + (active === 'list' ? 'on' : '') + '">Kinder und Codes</a>' +
+      '<a href="#/lehrer/loesungen" class="' + (active === 'sol' ? 'on' : '') + '">Lösungen der Rätsel</a></nav>';
+  }
+  function viewTeacherLogin(message, target) {
     if (!message && cfgProblem()) { message = errText(new Error(cfgProblem())); }
-    mountPlain('<div class="narrow"><div class="panel"><h1>Lehrkraft</h1><p class="lead">Hier siehst du die Vornamen und Zahlencodes deiner Kinder.</p>' +
+    mountPlain('<div class="narrow"><div class="panel"><h1>Lehrkraft</h1><p class="lead">' + (target === 'sol' ? 'Hier siehst du die Lösungen aller Rätsel.' : 'Hier siehst du die Vornamen und Zahlencodes deiner Kinder.') + '</p>' +
       '<form id="tf" novalidate><label for="tp">Lehrer-Passwort</label><input id="tp" type="password" autocomplete="current-password" required>' +
       (message ? '<div class="msg bad">' + esc(message) + '</div>' : '') +
       '<div class="row" style="margin-top:1.2rem"><button class="btn blue" type="submit">Anmelden</button><a class="btn plain" href="#/">Zurück</a></div></form></div></div>');
@@ -522,8 +526,8 @@
       var pw = document.getElementById('tp').value;
       try {
         var r = await rpc('kk_teacher_players', { p_pw: pw });
-        if (r.ok) { setTpw(pw); viewTeacher(r); } else { viewTeacherLogin(tmsg(r)); }
-      } catch (e) { viewTeacherLogin(errText(e)); }
+        if (r.ok) { setTpw(pw); if (target === 'sol') { viewTeacherSolutions(); } else { viewTeacher(r); } } else { viewTeacherLogin(tmsg(r), target); }
+      } catch (e) { viewTeacherLogin(errText(e), target); }
     };
   }
   function fmtDate(s) {
@@ -553,6 +557,7 @@
     mountPlain('<div class="pagehead"><div><h1>Lehrkraft: Kinder und Zahlencodes</h1><p>Nur du siehst diese Liste.</p></div>' +
       '<div class="t-tools" style="margin:0"><button class="btn blue small" id="tr" type="button">Neu laden</button><button class="btn plain small" id="tp2" type="button">Liste drucken</button>' +
       '<button class="btn plain small" id="tc" type="button">Als Tabelle (CSV) laden</button><button class="btn plain small" id="to" type="button">Abmelden</button></div></div>' +
+      teacherTabs('list') +
       '<div class="tstats"><div class="stat"><b>' + rows.length + '</b><span>Kinder</span></div><div class="stat"><b>' + tg + '</b><span>Gold</span></div><div class="stat"><b>' + ts + '</b><span>Silber</span></div><div class="stat"><b>' + tb + '</b><span>Bronze</span></div></div>' +
       '<section class="panel wide"><table><thead><tr><th>Vorname</th><th>Code</th><th class="num">Medaillen</th><th class="num">Karten</th><th class="num">Versuche</th><th>Zuletzt aktiv</th><th class="noprint">Aktionen</th></tr></thead><tbody>' +
       (body || '<tr><td colspan="7">Noch hat sich kein Kind angemeldet.</td></tr>') + '</tbody></table></section>' +
@@ -593,6 +598,91 @@
     });
   }
 
+  // ---------- Lehrkraft: Lösungen der Rätsel ----------
+  function checkNote(x) {
+    var a = (x.accepted || []).join(' · ');
+    if (x.kind === 'num') { return 'Eine Zahl. Gezählt wird die erste Zahl der Eingabe. Richtig ist: ' + a; }
+    if (x.kind === 'set') { return 'Die Reihenfolge ist egal. Leer- und Satzzeichen werden ignoriert. Richtig ist: ' + a; }
+    return 'Leer- und Satzzeichen sowie Groß- und Kleinschreibung werden ignoriert. Richtig ist: ' + a;
+  }
+  async function viewTeacherSolutions() {
+    var pw = tpw();
+    if (!pw) { return viewTeacherLogin(undefined, 'sol'); }
+    mountPlain('<div class="narrow"><div class="panel"><p class="loading">Die Lösungen werden geladen …</p></div></div>');
+    var r;
+    try { r = await rpc('kk_teacher_solutions', { p_pw: pw }); } catch (e) {
+      if (e.message === 'server') {
+        return mountPlain('<div class="narrow"><div class="panel"><h1>Lösungen noch nicht freigeschaltet</h1><div class="msg info">Die Datenbank kennt diese Funktion noch nicht. ' +
+          'Führe einmal die Datei <b>lehrer-loesungen.sql</b> im SQL Editor von Supabase aus (Anleitung in LIES-MICH.txt). Danach funktioniert diese Seite.</div>' +
+          '<div class="row" style="margin-top:1.2rem"><a class="btn blue" href="#/lehrer">Zurück zur Lehrer-Seite</a></div></div></div>');
+      }
+      return viewTeacherLogin(errText(e), 'sol');
+    }
+    if (!r.ok) { setTpw(null); return viewTeacherLogin(tmsg(r), 'sol'); }
+    var rows = r.rows || [];
+    var cards = rows.map(function (x) {
+      var cat = CATS[x.cat] || CATS.zahl;
+      var steps = (x.steps || []).map(function (t) { return '<li><div>' + t + '</div></li>'; }).join('');
+      return '<details class="solcard" id="sol-' + x.nr + '" data-cat="' + esc(x.cat) + '" style="--c:' + cat.col + ';--tint:' + cat.tint + '">' +
+        '<summary><span class="badge">' + (ICON.badges[x.nr] || x.nr) + '</span>' +
+        '<span class="stx"><b>' + esc(x.title) + '</b><small>' + esc(cat.name) + ' · ' + stars(x.stars) + '</small></span>' +
+        '<span class="ch"><span class="show">Lösung anzeigen</span><span class="hidet">Lösung verbergen</span></span></summary>' +
+        '<div class="solbody"><div class="ask"><small>Online gefragt</small><b>' + esc(x.question) + '</b><span>Antwort: ' + esc(x.hint) + '</span></div>' +
+        '<div class="sol solgrid"><div><div class="ans"><small>Die Lösung</small>' + x.answer + '</div>' +
+        '<h3 style="margin-top:1.1rem">So geht’s</h3><ol>' + steps + '</ol>' +
+        (x.note ? '<div class="note">' + x.note + '</div>' : '') + '</div>' +
+        (x.svg ? '<div class="vis">' + x.svg + '</div>' : '') + '</div>' +
+        '<p class="pruef"><b>Prüfung online:</b> ' + esc(checkNote(x)) + '</p></div></details>';
+    }).join('');
+    var nums = rows.map(function (x) {
+      var cat = CATS[x.cat] || CATS.zahl;
+      return '<button type="button" class="numchip" data-n="' + x.nr + '" data-cat="' + esc(x.cat) + '" style="--c:' + cat.col + '" aria-label="Karte ' + x.nr + '">' + x.nr + '</button>';
+    }).join('');
+    var chips = '<button class="chip on" data-f="all" type="button">Alle</button>' + CAT_ORDER.map(function (k) {
+      return '<button class="chip" data-f="' + k + '" type="button">' + esc(CATS[k].name) + '</button>';
+    }).join('');
+    mountPlain('<div class="pagehead"><div><h1>Lehrkraft: Lösungen der Rätsel</h1><p>Nur du siehst diese Seite. Tippe auf eine Karte, um ihre Lösung zu zeigen.</p></div>' +
+      '<div class="t-tools" style="margin:0"><button class="btn blue small" id="sa" type="button">Alle aufklappen</button><button class="btn plain small" id="sz" type="button">Alle zuklappen</button>' +
+      '<button class="btn plain small" id="sp" type="button">Lösungen drucken</button><button class="btn plain small" id="to" type="button">Abmelden</button></div></div>' +
+      teacherTabs('sol') +
+      '<section class="panel noprint solnav"><div class="numrow" role="group" aria-label="Zu Karte springen">' + nums + '</div>' +
+      '<div class="chips" role="group" aria-label="Rubrik wählen" style="margin-top:.9rem">' + chips + '</div></section>' +
+      '<div class="solist">' + (cards || '<p class="lead">Noch keine Karten in der Datenbank.</p>') + '</div>', true);
+
+    var all = function () { return Array.prototype.slice.call(document.querySelectorAll('.solcard')); };
+    document.getElementById('sa').onclick = function () { all().forEach(function (d) { if (!d.classList.contains('hide')) { d.open = true; } }); };
+    document.getElementById('sz').onclick = function () { all().forEach(function (d) { d.open = false; }); };
+    document.getElementById('to').onclick = function () { setTpw(null); go('#/'); };
+    document.getElementById('sp').onclick = function () {
+      var ds = all(), was = ds.map(function (d) { return d.open; });
+      ds.forEach(function (d) { d.open = true; });
+      var back = function () { ds.forEach(function (d, i) { d.open = was[i]; }); window.removeEventListener('afterprint', back); };
+      window.addEventListener('afterprint', back);
+      window.print();
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('.numchip'), function (b) {
+      b.onclick = function () {
+        var d = document.getElementById('sol-' + b.getAttribute('data-n'));
+        if (!d) { return; }
+        if (d.classList.contains('hide')) {
+          Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (c) { c.classList.toggle('on', c.getAttribute('data-f') === 'all'); });
+          all().forEach(function (x) { x.classList.remove('hide'); });
+          Array.prototype.forEach.call(document.querySelectorAll('.numchip'), function (n) { n.classList.remove('hide'); });
+        }
+        d.open = true;
+        d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (ch) {
+      ch.onclick = function () {
+        var f = ch.getAttribute('data-f');
+        Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (c) { c.classList.toggle('on', c === ch); });
+        all().forEach(function (d) { d.classList.toggle('hide', f !== 'all' && d.getAttribute('data-cat') !== f); });
+        Array.prototype.forEach.call(document.querySelectorAll('.numchip'), function (n) { n.classList.toggle('hide', f !== 'all' && n.getAttribute('data-cat') !== f); });
+      };
+    });
+  }
+
   // ---------- Verbindungstest für die Lehrkraft ----------
   async function viewTest() {
     var rows = [];
@@ -610,10 +700,14 @@
         var body = null; try { body = await res.json(); } catch (e2) { body = null; }
         if (res.ok && Array.isArray(body)) {
           row(true, 'Datenbank erreichbar', body.length + ' Karten gefunden.');
-          try {
-            var t = await rpc('kk_teacher_players', { p_pw: '' });
-            row(t.error !== 'setup', 'Lehrer-Passwort', t.error === 'setup' ? 'Noch nicht gesetzt. Führe in Supabase den Befehl select public.kk_set_teacher_password(\'DeinPasswort\'); aus.' : 'Ist gesetzt.');
-          } catch (e3) { row(false, 'Lehrer-Passwort', 'Konnte nicht geprüft werden.'); }
+          var t = null, solFn = true;
+          try { t = await rpc('kk_teacher_solutions', { p_pw: '' }); } catch (e5) {
+            solFn = false;
+            try { t = await rpc('kk_teacher_players', { p_pw: '' }); } catch (e3) { t = null; }
+          }
+          if (t) { row(t.error !== 'setup', 'Lehrer-Passwort', t.error === 'setup' ? 'Noch nicht gesetzt. Führe in Supabase den Befehl select public.kk_set_teacher_password(\'DeinPasswort\'); aus.' : 'Ist gesetzt.'); }
+          else { row(false, 'Lehrer-Passwort', 'Konnte nicht geprüft werden.'); }
+          row(solFn, 'Lösungsansicht für die Lehrkraft', solFn ? 'Ist eingerichtet.' : 'Noch nicht eingerichtet. Führe die Datei lehrer-loesungen.sql im SQL Editor von Supabase aus.');
         } else if (res.status === 404 || (body && body.code === 'PGRST202')) {
           row(false, 'Datenbank erreichbar, aber nicht eingerichtet', 'Die Funktion kk_cards fehlt. Führe die Datei setup.sql im SQL Editor von Supabase aus (Status ' + res.status + ').');
         } else if (res.status === 401 || res.status === 403) {
@@ -639,7 +733,7 @@
     var h = location.hash.replace(/^#\/?/, '');
     var parts = h.split('/'), page = parts[0], arg = parts[1];
     var me = getMe();
-    if (page === 'lehrer') { return viewTeacher(); }
+    if (page === 'lehrer') { return arg === 'loesungen' ? viewTeacherSolutions() : viewTeacher(); }
     if (page === 'test') { return viewTest(); }
     if (!me) {
       if (page === 'karte' && /^\d+$/.test(arg || '')) { putNext(arg); }
